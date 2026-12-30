@@ -1,0 +1,290 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: light;
+  --green: #056551;
+  --muted: #58746b;
+  --deep: #152f28;
+  font:
+    16px/1.55 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  color: var(--deep);
+  background: #f3f7f3;
+}
+body {
+  margin: 0;
+}
+main {
+  width: min(100%, 620px);
+  margin: auto;
+  padding: max(18px, env(safe-area-inset-top)) 18px
+    max(20px, env(safe-area-inset-bottom));
+}
+header,
+header div,
+.row,
+.tools,
+.import,
+.tip,
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header,
+.row {
+  justify-content: space-between;
+}
+header {
+  margin: 5px 0 22px;
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: 0.5px;
+}
+header img {
+  border-radius: 10px;
+}
+button,
+label,
+#download {
+  border: 0;
+  cursor: pointer;
+  background: #fff;
+  color: var(--green);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 14px;
+  min-height: 46px;
+  flex: 1;
+  padding: 8px;
+  touch-action: manipulation;
+  text-decoration: none;
+}
+button:disabled {
+  opacity: 0.38;
+}
+button:active,
+label:active {
+  transform: translateY(1px);
+}
+header button,
+#remove {
+  flex: none;
+  min-height: 36px;
+  background: transparent;
+  font-size: 14px;
+}
+header button {
+  background: #dceee5;
+  padding: 6px 12px;
+  border-radius: 30px;
+}
+.hero {
+  border-radius: 22px;
+  color: white;
+  justify-content: space-between;
+  flex-direction: row-reverse;
+  background: linear-gradient(116deg, #084d40, #087964);
+  padding: 22px 14px 22px 22px;
+  overflow: hidden;
+}
+.hero svg {
+  width: 39%;
+  max-width: 150px;
+}
+.hero p {
+  font-size: 15px;
+  margin: 9px 0;
+  color: #cceddf;
+  line-height: 1.85;
+}
+h1 {
+  font-size: clamp(20px, 6.6vw, 31px);
+  letter-spacing: -0.6px;
+  margin: 0;
+}
+.import {
+  margin: 14px 0;
+}
+label {
+  min-height: 56px;
+  position: relative;
+  gap: 8px;
+  font-size: 16px;
+}
+label svg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  fill: none;
+}
+input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#status,
+footer,
+small,
+dialog p {
+  font-size: 13px;
+  color: var(--muted);
+}
+#status {
+  text-align: center;
+  margin: 12px 0 18px;
+}
+.primary,
+button[aria-pressed="true"] {
+  color: white;
+  background: var(--green);
+}
+section#empty {
+  background: #fff;
+  border-radius: 20px;
+  padding: 20px;
+}
+h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.tip {
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 21px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.tip b {
+  border-radius: 50%;
+  background: #e2f3e9;
+  color: var(--green);
+  padding: 3px 9px;
+  font-size: 13px;
+}
+small {
+  display: block;
+  font-weight: 400;
+  margin-top: 3px;
+}
+footer {
+  text-align: center;
+  padding-top: 32px;
+}
+a {
+  color: var(--green);
+}
+#stage {
+  background: #dce5e1;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  padding: 13px;
+  margin: 8px 0;
+}
+canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 45vh;
+  box-shadow: 0 3px 9px #0028191a;
+}
+canvas.cropping {
+  touch-action: none;
+  cursor: crosshair;
+}
+#thumbs {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  padding: 6px 1px;
+}
+#thumbs button {
+  border-radius: 7px;
+  flex: none;
+  min-height: 42px;
+  width: 42px;
+  padding: 0;
+  overflow: hidden;
+  position: relative;
+}
+#thumbs img {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+}
+#thumbs span {
+  font-size: 11px;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  background: #064638;
+  color: white;
+  padding: 0 4px;
+  border-radius: 5px 0 0;
+}
+#thumbs .selected {
+  outline: 2px solid var(--green);
+}
+.tools {
+  margin: 10px 0;
+  gap: 7px;
+}
+#recognize {
+  flex: 2.4;
+}
+#remove {
+  color: #a33835;
+}
+textarea {
+  font: inherit;
+  display: block;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #c6dbd2;
+}
+.export {
+  position: sticky;
+  bottom: 0;
+  background: #f3f7f3;
+  padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+}
+dialog {
+  background: white;
+  color: inherit;
+  border: 0;
+  padding: 22px;
+  border-radius: 20px;
+  width: min(380px, 90vw);
+}
+dialog::backdrop {
+  background: #0c282070;
+}
+dialog button,
+dialog a {
+  display: flex;
+  width: 100%;
+  margin-top: 9px;
+}
+[hidden] {
+  display: none !important;
+}
+li {
+  margin-bottom: 9px;
+}
+ol {
+  padding-left: 21px;
+}
