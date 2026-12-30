@@ -1,0 +1,5 @@
+UVDoc
+Source: https://huggingface.co/PaddlePaddle/UVDoc_onnx
+PaddlePaddle / PaddleOCR. Apache License 2.0, see LICENSE.Apache.
+This distribution modifies the ONNX graph to return the sampling grid only.
+See tests/prepare_grid.py in the source distribution for details.

@@ -1,0 +1,17 @@
+build/
+*.keystore
+*.p12
+*.jks
+*.pem
+*.key
+*.idsig
+*.apk
+*.msi
+.env*
+local-password
+__pycache__/
+*.class
+*.log
+.idea/
+.vscode/
+Thumbs.db
