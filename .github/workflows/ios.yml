@@ -1,0 +1,22 @@
+name: Check iPhone project
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build without an Apple account
+        run: |
+          xcodebuild -project ios/Qingye.xcodeproj -target Qingye \
+            -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
