@@ -18,16 +18,19 @@ import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
 
 public final class Desktop {
+  static final boolean MAC = System.getProperty("os.name").startsWith("Mac"),
+      WINDOWS = System.getProperty("os.name").startsWith("Windows");
+  static final String UI_FONT = MAC ? "PingFang SC" : "Microsoft YaHei UI";
   static final Color GREEN = new Color(0x086451),
       PAPER = new Color(0xf2f6f4),
       INK = new Color(0x173d31);
   static Path assets;
   static final String[] styles = {"日常硬笔", "清劲行楷", "小赖圆体", "毛笔正楷", "洒脱行书", "速记草书"};
   static final String[] formats = {"PDF", "PNG", "JPG", "DOCX", "XLSX", "TXT", "ZIP"};
-  final JFrame frame = new JFrame("青页扫描   /   Windows");
+  final JFrame frame = new JFrame("青页扫描    " + Installation.VERSION);
   final DefaultListModel<Page> pages = new DefaultListModel<>();
   final JList<Page> list = new JList<>(pages);
-  final JLabel status = new JLabel("本机处理   ·   打开图片或 PDF 开始工作");
+  final JLabel status = new JLabel("本机处理   ·   打开图片、PDF 或 Word 开始工作");
   final JTextArea text = new JTextArea();
   final JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 6));
   final JComboBox<String> format = new JComboBox<>(formats);
@@ -73,9 +76,9 @@ public final class Desktop {
       if (active == null) {
         a.setColor(GREEN);
         a.setFont(getFont().deriveFont(Font.BOLD, 22f));
-        center(a, "打开图片或 PDF", w, h / 2 - 10);
+        center(a, "打开图片、PDF 或 Word", w, h / 2 - 10);
         a.setFont(getFont().deriveFont(14f));
-        center(a, "扫描增强   /   离线识别   /   多页导出", w, h / 2 + 26);
+        center(a, "也可以将文件拖到这里", w, h / 2 + 26);
       } else {
         BufferedImage b = active.image;
         double z = Math.min((w - 40.) / b.getWidth(), (h - 40.) / b.getHeight());
@@ -105,7 +108,13 @@ public final class Desktop {
     if (b == null) throw new IOException("不支持的图片");
     double s = Math.min(1, 3000. / Math.max(b.getWidth(), b.getHeight()));
     BufferedImage out =
-        white(Math.max(1, (int) (b.getWidth() * s)), Math.max(1, (int) (b.getHeight() * s)));
+        new BufferedImage(
+            Math.max(1, (int) (b.getWidth() * s)),
+            Math.max(1, (int) (b.getHeight() * s)),
+            b.getColorModel().hasAlpha()
+                ? BufferedImage.TYPE_INT_ARGB
+                : BufferedImage.TYPE_INT_RGB);
+    if (s == 1 && b.getColorModel().hasAlpha()) return b;
     Graphics2D g = out.createGraphics();
     g.setRenderingHint(
         RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
@@ -118,7 +127,12 @@ public final class Desktop {
     List<Page> out = new ArrayList<>();
     long pixels = 0;
     for (File f : files) {
-      if (f.getName().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+      String name = f.getName().toLowerCase(Locale.ROOT);
+      if (name.endsWith(".docx") || name.endsWith(".doc")) {
+        List<Page> added = WordImport.layout(f, 92000000 - pixels);
+        for (Page p : added) pixels += (long) p.image.getWidth() * p.image.getHeight();
+        out.addAll(added);
+      } else if (name.endsWith(".pdf")) {
         try (var pdf = Loader.loadPDF(f)) {
           PDFRenderer renderer = new PDFRenderer(pdf);
           PDFTextStripper extract = new PDFTextStripper();
@@ -156,7 +170,7 @@ public final class Desktop {
 
   static BufferedImage enhance(BufferedImage b, int mode) throws Exception {
     int w = b.getWidth(), h = b.getHeight();
-    int[] px = pixels(b);
+    int[] px = pixels(opaque(b));
     if (mode == 1 && Math.min(w, h) > 200) {
       if (h > w && DocumentTone.paperPhoto(px, w, h)) {
         try (PageGrid grid = new PageGrid(asset("page-grid.onnx"))) {
@@ -190,59 +204,95 @@ public final class Desktop {
         new Reader(asset("ch_PP-OCRv4_det_infer.onnx"), asset("ch_PP-OCRv4_rec_infer.onnx"))) {
       for (Page p : pages)
         if (force || p.text.isBlank()) {
-          p.lines = r.read(pixels(p.image), p.image.getWidth(), p.image.getHeight());
+          p.lines = r.read(pixels(opaque(p.image)), p.image.getWidth(), p.image.getHeight());
           p.text = Reader.asText(p.lines);
         }
     }
   }
 
   static List<Page> hand(String s, int style) throws Exception {
-    List<Page> out = new ArrayList<>();
-    Random rng = new Random();
+    return hand(s, style, 0, 1);
+  }
+
+  static List<Page> hand(String s, int style, int paper, int size) throws Exception {
+    int em = new int[] {44, 54, 64, 72}[size], pitch = em + 6, line = paper == 2 ? pitch : em + 34;
     Font font =
         Font.createFont(Font.TRUETYPE_FONT, assets.resolve("ink" + style + ".ttf").toFile())
-            .deriveFont(54f);
-    Font other = new Font("Microsoft YaHei", Font.PLAIN, 52);
+            .deriveFont((float) em);
+    Font other = new Font("SansSerif", Font.PLAIN, em - 2);
+    int margin = (1654 - (1450 / pitch) * pitch) / 2;
+    int x = margin, y = 0;
+    List<Page> out = new ArrayList<>();
+    Random rng = new Random();
     Graphics2D g = null;
-    int x = 110, y = 134;
-    for (int cp : s.codePoints().toArray()) {
-      if (cp == '\r') continue;
-      if (cp == '\n' || x > 1475) {
-        x = 110;
-        y += 88;
-        if (cp == '\n') continue;
+    StringBuilder body = new StringBuilder();
+    try {
+      for (int cp : s.codePoints().toArray()) {
+        if (cp == '\r') continue;
+        if (cp == '\f') {
+          y = 2400;
+          continue;
+        }
+        if (cp == '\n' || x + pitch > 1654 - margin) {
+          x = margin;
+          y += line;
+          if (cp == '\n') {
+            body.append('\n');
+            continue;
+          }
+        }
+        if (g == null || y > 2240) {
+          if (g != null) {
+            g.dispose();
+            out.get(out.size() - 1).text = body.toString().stripTrailing();
+            body.setLength(0);
+          }
+          if (out.size() >= 20) throw new IOException("手写稿请分段生成");
+          BufferedImage b = white(1654, 2339);
+          out.add(new Page("手写稿 " + (out.size() + 1), b));
+          g = b.createGraphics();
+          PrintMatch.hints(g);
+          g.setRenderingHint(
+              RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+          g.setColor(new Color(0xcad9dc));
+          int start = 94, end = start + ((2240 - start) / line) * line;
+          if (paper != 1)
+            for (int j = start; j <= end; j += line) g.drawLine(margin, j, 1654 - margin, j);
+          if (paper == 2)
+            for (int j = margin; j <= 1654 - margin; j += pitch) g.drawLine(j, start, j, end);
+          x = margin;
+          y = start + line - Math.round(em * .19f);
+        }
+        body.appendCodePoint(cp);
+        Graphics2D a = (Graphics2D) g.create();
+        a.setFont(font.canDisplay(cp) ? font : other);
+        int advance =
+            cp < 128 && paper != 2 ? Math.max(15, a.getFontMetrics().charWidth(cp)) : pitch;
+        a.translate(
+            x + (advance - a.getFontMetrics().charWidth(cp)) / 2 + rng.nextInt(5) - 2,
+            y + rng.nextInt(5) - 2);
+        a.rotate((rng.nextDouble() - .5) * .11);
+        a.scale(.95 + rng.nextDouble() * .1, .96 + rng.nextDouble() * .08);
+        a.setColor(new Color(20, 43, 76 + rng.nextInt(18)));
+        a.drawString(Character.toString(cp), 0, 0);
+        x += advance;
+        a.dispose();
       }
-      if (g == null || y > 2220) {
-        if (g != null) g.dispose();
-        if (out.size() >= 20) throw new IOException("手写稿请分段生成");
-        BufferedImage b = white(1654, 2339);
-        out.add(new Page("手写稿 " + (out.size() + 1), b));
-        g = b.createGraphics();
-        g.setRenderingHint(
-            RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g.setColor(new Color(0xcad9dc));
-        for (int j = 150; j < 2300; j += 88) g.drawLine(88, j, 1566, j);
-        y = 134;
-      }
-      Graphics2D a = (Graphics2D) g.create();
-      a.setFont(font.canDisplay(cp) ? font : other);
-      a.translate(x + rng.nextInt(5) - 2, y + rng.nextInt(5) - 2);
-      a.rotate((rng.nextDouble() - .5) * .125);
-      a.scale(.95 + rng.nextDouble() * .1, .96 + rng.nextDouble() * .08);
-      a.setColor(new Color(20, 43, 76 + rng.nextInt(18)));
-      a.drawString(Character.toString(cp), 0, 0);
-      x += cp < 128 ? Math.max(16, a.getFontMetrics().charWidth(cp)) : 56;
-      a.dispose();
+      if (!out.isEmpty()) out.get(out.size() - 1).text = body.toString().stripTrailing();
+      return out;
+    } finally {
+      if (g != null) g.dispose();
     }
-    if (g != null) g.dispose();
-    return out;
   }
 
   static void write(List<Page> pages, Path file, String kind) throws Exception {
     Path temp = Files.createTempDirectory("qingye-");
     try {
       if (kind.equals("png") || kind.equals("jpg")) {
-        if (!ImageIO.write(pages.get(0).image, kind, file.toFile())) throw new IOException("编码失败");
+        if (!ImageIO.write(
+            kind.equals("jpg") ? opaque(pages.get(0).image) : pages.get(0).image,
+            kind,
+            file.toFile())) throw new IOException("编码失败");
         return;
       }
       if (List.of("docx", "xlsx", "txt").contains(kind)) recognize(pages, false);
@@ -251,8 +301,8 @@ public final class Desktop {
       for (Page p : pages) {
         BufferedImage b = p.image;
         File jpg = temp.resolve(++i + ".jpg").toFile();
-        ImageIO.write(b, "jpg", jpg);
-        List<Reader.Line> lines = p.lines;
+        ImageIO.write(opaque(b), "jpg", jpg);
+        List<Reader.Line> lines = p.text.isBlank() ? List.of() : p.lines;
         if (!p.text.isBlank() && !Reader.asText(lines).equals(p.text)) {
           lines = new ArrayList<>();
           String[] rows = p.text.split("\n");
@@ -288,7 +338,7 @@ public final class Desktop {
     preview.repaint();
     status.setText(
         p == null
-            ? "打开图片或 PDF 开始工作"
+            ? "打开图片、PDF 或 Word 开始工作"
             : "第 "
                 + (list.getSelectedIndex() + 1)
                 + " / "
@@ -340,7 +390,9 @@ public final class Desktop {
   void open() {
     JFileChooser fc = new JFileChooser();
     fc.setMultiSelectionEnabled(true);
-    fc.setFileFilter(new FileNameExtensionFilter("图片或 PDF", "png", "jpg", "jpeg", "bmp", "pdf"));
+    fc.setFileFilter(
+        new FileNameExtensionFilter(
+            "图片、PDF 或 Word", "png", "jpg", "jpeg", "bmp", "pdf", "doc", "docx"));
     if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
     File[] in = fc.getSelectedFiles();
     job("正在读取", () -> load(in), this::append);
@@ -439,20 +491,197 @@ public final class Desktop {
         n -> status.setText("已识别 " + n + " 页，导出前请校对文字"));
   }
 
+  static Reader reader() throws Exception {
+    return new Reader(asset("ch_PP-OCRv4_det_infer.onnx"), asset("ch_PP-OCRv4_rec_infer.onnx"));
+  }
+
+  static BufferedImage opaque(BufferedImage b) {
+    if (!b.getColorModel().hasAlpha()) return b;
+    BufferedImage flat = white(b.getWidth(), b.getHeight());
+    Graphics2D g = flat.createGraphics();
+    g.drawImage(b, 0, 0, null);
+    g.dispose();
+    return flat;
+  }
+
+  void photo() {
+    if (busy) return;
+    if (active == null) {
+      JFileChooser fc = new JFileChooser();
+      fc.setFileFilter(new FileNameExtensionFilter("图片", "png", "jpg", "jpeg", "bmp"));
+      if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+      File file = fc.getSelectedFile();
+      job(
+          "正在打开图片",
+          () -> load(new File[] {file}),
+          batch -> {
+            append(batch);
+            if (active != null) photo();
+          });
+    } else {
+      sync();
+      new PhotoEditor(this).show();
+    }
+  }
+
+  void word(boolean manuscript) {
+    JFileChooser fc = new JFileChooser();
+    fc.setFileFilter(new FileNameExtensionFilter("Word 文档", "doc", "docx"));
+    if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+    File file = fc.getSelectedFile();
+    if (manuscript) job("正在提取 Word 正文", () -> WordImport.read(file), this::handDialog);
+    else job("正在导入 Word", () -> load(new File[] {file}), this::append);
+  }
+
   void handwriting() {
     sync();
-    JTextArea input = new JTextArea(text.getText(), 10, 32);
+    if (active != null && active.text.isBlank()) {
+      job(
+          "正在识别当前页",
+          () -> {
+            recognize(List.of(active), false);
+            return active.text;
+          },
+          this::handDialog);
+    } else handDialog(text.getText());
+  }
+
+  void handDialog(String initial) {
+    JTextArea input = new JTextArea(initial, 12, 38);
     input.setLineWrap(true);
     JComboBox<String> style = new JComboBox<>(styles);
+    JComboBox<String> paper = new JComboBox<>(new String[] {"横线纸", "素白纸", "方格纸"});
+    JComboBox<String> fontSize = new JComboBox<>(new String[] {"小", "标准", "大", "特大"});
+    fontSize.setSelectedIndex(1);
+    JPanel options = new JPanel(new GridLayout(1, 3, 6, 0));
+    options.add(style);
+    options.add(paper);
+    options.add(fontSize);
+    JPanel source = new JPanel(new FlowLayout(FlowLayout.LEFT));
+    button(
+        source,
+        "从 Word 导入…",
+        () -> {
+          JFileChooser fc = new JFileChooser();
+          fc.setFileFilter(new FileNameExtensionFilter("Word 文档", "docx", "doc"));
+          if (fc.showOpenDialog(input) != JFileChooser.APPROVE_OPTION) return;
+          File file = fc.getSelectedFile();
+          JDialog wait =
+              new JDialog(
+                  (Window) SwingUtilities.getWindowAncestor(input),
+                  "正在读取 Word",
+                  Dialog.ModalityType.APPLICATION_MODAL);
+          wait.add(new JLabel("    提取正文或识别内嵌图片，请稍候…    "));
+          wait.setSize(360, 110);
+          wait.setLocationRelativeTo(input);
+          wait.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+          new SwingWorker<String, Void>() {
+            protected String doInBackground() throws Exception {
+              return WordImport.read(file);
+            }
+
+            protected void done() {
+              wait.dispose();
+              try {
+                input.setText(get());
+                input.setCaretPosition(0);
+              } catch (Exception e) {
+                JOptionPane.showMessageDialog(input, e.getMessage());
+              }
+            }
+          }.execute();
+          wait.setVisible(true);
+        });
+    if (!pages.isEmpty())
+      button(
+          source,
+          "填入全部已识别正文",
+          () -> input.setText(String.join("\n", all().stream().map(p -> p.text).toList())));
     if (JOptionPane.showConfirmDialog(
             frame,
-            new Object[] {"输入或校对正文，手写稿会追加到末尾", new JScrollPane(input), style},
+            new Object[] {source, new JScrollPane(input), options, "校对后生成手写稿，新页会追加到工作区。"},
             "转手写",
             JOptionPane.OK_CANCEL_OPTION)
         != 0) return;
     String s = input.getText().strip();
-    int i = style.getSelectedIndex();
-    if (!s.isEmpty()) job("生成手写稿", () -> hand(s, i), this::append);
+    int i = style.getSelectedIndex(),
+        type = paper.getSelectedIndex(),
+        sz = fontSize.getSelectedIndex();
+    if (!s.isEmpty()) job("生成手写稿", () -> hand(s, i, type, sz), this::append);
+  }
+
+  JMenuItem action(JMenu menu, String label, int key, Runnable run) {
+    JMenuItem item = new JMenuItem(label);
+    if (key != 0)
+      item.setAccelerator(
+          KeyStroke.getKeyStroke(key, Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()));
+    item.addActionListener(
+        e -> {
+          if (!busy) run.run();
+        });
+    menu.add(item);
+    return item;
+  }
+
+  JMenuBar menu() {
+    JMenuBar bar = new JMenuBar();
+    JMenu files = new JMenu("文件"), tools = new JMenu("工具"), about = new JMenu("应用");
+    bar.add(files);
+    bar.add(tools);
+    bar.add(about);
+    action(files, "打开图片、PDF 或 Word…", KeyEvent.VK_O, this::open);
+    action(files, "导入 Word 正文…", 0, () -> word(false));
+    action(files, "导出…", KeyEvent.VK_S, this::export);
+    files.addSeparator();
+    action(
+        files,
+        "退出",
+        KeyEvent.VK_Q,
+        () -> frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING)));
+    action(tools, "图片改字…", KeyEvent.VK_E, this::photo);
+    action(tools, "Word 转手写…", 0, () -> word(true));
+    action(tools, "识别全部", 0, () -> ocr(true));
+    action(
+        about,
+        "关于青页扫描",
+        0,
+        () ->
+            message(
+                "青页扫描   "
+                    + Installation.VERSION
+                    + "\n在本机完成扫描、识别和图片编辑。\nWord 按正文重新排版。退出前请导出，原件请另行保留。"));
+    if (WINDOWS) {
+      about.addSeparator();
+      action(about, "卸载青页扫描…", 0, () -> Installation.ask(this));
+    } else if (MAC) action(about, "如何卸载", 0, () -> message("退出后，在访达的“应用程序”中将 Qingye 移到废纸篓。"));
+    return bar;
+  }
+
+  void dropFiles() {
+    root.setTransferHandler(
+        new TransferHandler() {
+          public boolean canImport(TransferSupport s) {
+            return !busy
+                && s.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor);
+          }
+
+          public boolean importData(TransferSupport s) {
+            if (!canImport(s)) return false;
+            try {
+              List<?> drops =
+                  (List<?>)
+                      s.getTransferable()
+                          .getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor);
+              File[] files = drops.toArray(File[]::new);
+              job("正在导入", () -> load(files), Desktop.this::append);
+              return true;
+            } catch (Exception ex) {
+              message(ex.getMessage());
+              return false;
+            }
+          }
+        });
+    list.setTransferHandler(null);
   }
 
   JButton button(JPanel panel, String title, Runnable run) {
@@ -475,6 +704,9 @@ public final class Desktop {
   }
 
   void launch() {
+    frame.setJMenuBar(menu());
+    dropFiles();
+    frame.setIconImage(Toolkit.getDefaultToolkit().createImage(asset("logo.png")));
     frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
     frame.addWindowListener(
         new WindowAdapter() {
@@ -493,12 +725,16 @@ public final class Desktop {
     brand.setForeground(GREEN);
     brand.setFont(brand.getFont().deriveFont(Font.BOLD, 19f));
     actions.add(brand);
-    button(actions, "打开文件", this::open);
+    JButton open = button(actions, "打开文件", this::open);
+    open.setBackground(GREEN);
+    open.setForeground(Color.WHITE);
+    button(actions, "导入 Word", () -> word(false));
     button(actions, "扫描增强", () -> edit(1));
     button(actions, "灰度", () -> edit(2));
     button(actions, "黑白", () -> edit(3));
     button(actions, "旋转", () -> edit(-1));
     button(actions, "还原", () -> edit(0));
+    button(actions, "图片改字", this::photo);
     button(actions, "转手写", this::handwriting);
     actions.add(format);
     button(actions, "导出", this::export);
@@ -555,7 +791,7 @@ public final class Desktop {
     status.setForeground(GREEN);
     root.add(status, BorderLayout.SOUTH);
     frame.setContentPane(root);
-    frame.setMinimumSize(new Dimension(960, 540));
+    frame.setMinimumSize(new Dimension(Math.max(970, actions.getPreferredSize().width + 48), 540));
     frame.setSize(1170, 750);
     frame.setLocationRelativeTo(null);
     showPage(null);
@@ -568,7 +804,7 @@ public final class Desktop {
       BufferedImage b = white(940, 500);
       Graphics2D g = b.createGraphics();
       g.setColor(Color.BLACK);
-      g.setFont(new Font("Microsoft YaHei", Font.PLAIN, 60));
+      g.setFont(new Font(UI_FONT, Font.PLAIN, 60));
       g.drawString("青页扫描 12345", 90, 140);
       g.dispose();
       Page p = new Page("test", enhance(b, 1));
@@ -603,19 +839,25 @@ public final class Desktop {
             .resolve("assets");
     if (args.length > 0 && args[0].equals("--check")) {
       check();
+      DesktopCheck.run();
       if (args.length > 1) Files.writeString(Path.of(args[1]), "OK", StandardOpenOption.CREATE_NEW);
       return;
     }
     SwingUtilities.invokeLater(
         () -> {
           try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            com.formdev.flatlaf.FlatLightLaf.setup();
+            UIManager.put("Button.arc", 12);
+            UIManager.put("Component.arc", 10);
+            UIManager.put("TextComponent.arc", 9);
+            UIManager.put("Component.focusColor", GREEN);
+            UIManager.put(
+                "defaultFont", new javax.swing.plaf.FontUIResource(UI_FONT, Font.PLAIN, 14));
           } catch (Exception ignored) {
           }
           for (Object key : new ArrayList<>(UIManager.getDefaults().keySet()))
             if (key.toString().endsWith(".font"))
-              UIManager.put(
-                  key, new javax.swing.plaf.FontUIResource("Microsoft YaHei UI", Font.PLAIN, 14));
+              UIManager.put(key, new javax.swing.plaf.FontUIResource(UI_FONT, Font.PLAIN, 14));
           new Desktop().launch();
         });
   }

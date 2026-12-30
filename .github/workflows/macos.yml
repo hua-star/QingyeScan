@@ -1,0 +1,63 @@
+name: Build and test macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'android/assets/**'
+      - 'android/src/**'
+      - '.github/workflows/macos.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    name: macOS ${{ matrix.arch }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test, build, mount and verify the installed app
+        env:
+          ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$ARCH:$(uname -m)" in
+            arm64:arm64|x64:x86_64) ;;
+            *) exit 1 ;;
+          esac
+          python3 windows/build.py --check
+          python3 windows/build.py
+          cd windows/build/release/1.4.0
+          dmg="Qingye-1.4.0-macOS-$ARCH.dmg"
+          mv Qingye-1.4.0.dmg "$dmg"
+          hdiutil verify "$dmg"
+          disk=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$disk" "$dmg"
+          trap 'hdiutil detach "$disk"' EXIT
+          ditto "$disk/Qingye.app" "$RUNNER_TEMP/Qingye.app"
+          "$RUNNER_TEMP/Qingye.app/Contents/MacOS/Qingye" --check "$RUNNER_TEMP/check.txt"
+          grep -q OK "$RUNNER_TEMP/check.txt"
+          shasum -a 256 "$dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Qingye-macOS-${{ matrix.arch }}
+          path: windows/build/release/1.4.0/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
